@@ -133,6 +133,7 @@ for each row execute function public.reject_audit_mutation();
 create function public.ensure_transaction_balanced()
 returns trigger
 language plpgsql
+security definer
 set search_path = ''
 as $$
 declare
@@ -167,20 +168,48 @@ for each row execute function public.ensure_transaction_balanced();
 create function public.ensure_completed_transaction_balanced()
 returns trigger
 language plpgsql
+security definer
 set search_path = ''
 as $$
 declare
+  transaction_type text;
+  sender_user_id uuid;
+  recipient_user_id uuid;
   entry_count bigint;
   net_amount numeric(20, 2);
+  incoming_amount numeric(20, 2);
+  outgoing_amount numeric(20, 2);
+  valid_sender_entries bigint;
+  valid_recipient_entries bigint;
 begin
   if new.status = 'completed' then
-    select count(*), coalesce(sum(le.amount), 0)
-    into entry_count, net_amount
+    select t.transaction_type, t.initiator_user_id, t.recipient_user_id
+    into transaction_type, sender_user_id, recipient_user_id
+    from public.transactions as t
+    where t.id = new.id;
+
+    select
+      count(le.id),
+      coalesce(sum(le.amount), 0),
+      coalesce(sum(le.amount) filter (where le.amount > 0), 0),
+      coalesce(sum(le.amount) filter (where le.amount < 0), 0),
+      count(*) filter (where le.amount < 0 and wa.owner_user_id = sender_user_id),
+      count(*) filter (where le.amount > 0 and wa.owner_user_id = recipient_user_id)
+    into entry_count, net_amount, incoming_amount, outgoing_amount, valid_sender_entries, valid_recipient_entries
     from public.ledger_entries as le
+    join public.wallet_accounts as wa on wa.id = le.wallet_id
     where le.transaction_id = new.id;
 
     if entry_count < 2 or net_amount <> 0 then
       raise exception 'Completed transaction % must have balanced ledger entries', new.id;
+    end if;
+    if transaction_type = 'internal_transfer'
+      and (entry_count <> 2
+        or incoming_amount <> new.amount
+        or outgoing_amount <> -new.amount
+        or valid_sender_entries <> 1
+        or valid_recipient_entries <> 1) then
+      raise exception 'Internal transfer % has invalid ledger postings', new.id;
     end if;
   end if;
   return null;
@@ -403,7 +432,7 @@ create policy audit_events_select_subject on public.audit_events for select to a
   using (subject_user_id = (select auth.uid()));
 
 revoke all on public.profiles, public.wallet_accounts, public.transactions, public.ledger_entries,
-  public.idempotency_records, public.audit_events from anon, authenticated;
+  public.idempotency_records, public.audit_events from anon, authenticated, service_role;
 grant select on public.profiles, public.wallet_accounts, public.wallet_balances,
   public.transactions, public.wallet_transactions to authenticated;
 grant update (display_name) on public.profiles to authenticated;

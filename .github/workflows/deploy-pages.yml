@@ -27,15 +27,25 @@ jobs:
       - name: Check source
         run: |
           node --check app.js
+          node --check scripts/build.mjs
           python3 -m json.tool manifest.webmanifest >/dev/null
+          ./tests/database/run.sh
+
+      - name: Build static app
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: node scripts/build.mjs
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: dist
 
       - name: Deploy
         id: deployment

@@ -1,5 +1,5 @@
-const CACHE = "jfa-wallet-shell-v1";
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js", "/manifest.webmanifest", "/assets/icon.svg", "/assets/favicon.svg"];
+const CACHE = "jfa-wallet-shell-v2";
+const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./config.js", "./manifest.webmanifest", "./assets/icon.svg", "./assets/favicon.svg"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
   self.skipWaiting();
@@ -21,6 +21,6 @@ self.addEventListener("fetch", (event) => {
   }).catch(async () => {
     const cached = await caches.match(request);
     if (cached) return cached;
-    return caches.match("/index.html");
+    return caches.match("./index.html");
   }));
 });
